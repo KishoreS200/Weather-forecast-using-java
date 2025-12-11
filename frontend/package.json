@@ -1,0 +1,14 @@
+{
+  "name": "@weather/frontend",
+  "version": "1.0.0",
+  "description": "Weather application frontend",
+  "main": "index.js",
+  "scripts": {
+    "start": "echo 'Frontend development server'",
+    "build": "echo 'Frontend build process'",
+    "test": "echo 'Frontend tests'",
+    "lint": "eslint ."
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

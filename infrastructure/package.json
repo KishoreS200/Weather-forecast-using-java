@@ -1,0 +1,14 @@
+{
+  "name": "@weather/infrastructure",
+  "version": "1.0.0",
+  "description": "Infrastructure as code and deployment configurations",
+  "main": "index.js",
+  "scripts": {
+    "start": "echo 'Infrastructure management'",
+    "build": "echo 'Infrastructure build process'",
+    "test": "echo 'Infrastructure tests'",
+    "lint": "eslint ."
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
