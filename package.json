@@ -1,0 +1,35 @@
+{
+  "name": "weather-monorepo",
+  "version": "1.0.0",
+  "description": "A monorepo for weather services with frontend, backend, simulator, and infrastructure components",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend",
+    "simulator",
+    "infrastructure",
+    "packages/*"
+  ],
+  "scripts": {
+    "bootstrap": "npm install",
+    "lint": "npm run lint:js && npm run lint:ts",
+    "lint:js": "eslint . --ext .js",
+    "lint:ts": "eslint . --ext .ts,.tsx",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "echo 'No tests yet - add your test commands here'",
+    "build": "echo 'Build all workspaces'",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.49.0",
+    "@typescript-eslint/parser": "^8.49.0",
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-prettier": "^5.1.3",
+    "husky": "^9.0.11",
+    "lint-staged": "^15.2.2",
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5"
+  }
+}
