@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Weather Station 1",
+        "temperature": 22.5,
+        "humidity": 65,
+        "pressure": 1013.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-73.935242, 40.73061]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Weather Station 2",
+        "temperature": 18.7,
+        "humidity": 72,
+        "pressure": 1011.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-0.127758, 51.507351]
+      }
+    }
+  ]
+}
