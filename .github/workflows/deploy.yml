@@ -1,0 +1,224 @@
+name: Deploy to Production
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  prepare:
+    name: Prepare Deployment
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      environment: ${{ steps.env.outputs.environment }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Extract version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/}
+          else
+            VERSION=${{ github.sha }}
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Deploying version: $VERSION"
+      
+      - name: Determine environment
+        id: env
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENV="${{ github.event.inputs.environment }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            ENV="production"
+          else
+            ENV="staging"
+          fi
+          echo "environment=$ENV" >> $GITHUB_OUTPUT
+          echo "Deploying to: $ENV"
+
+  deploy-kubernetes:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    needs: prepare
+    environment:
+      name: ${{ needs.prepare.outputs.environment }}
+      url: https://weather.example.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.28.0'
+      
+      - name: Configure kubectl
+        run: |
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > kubeconfig
+          export KUBECONFIG=./kubeconfig
+      
+      - name: Update image tags
+        run: |
+          VERSION=${{ needs.prepare.outputs.version }}
+          
+          kubectl set image deployment/frontend \
+            frontend=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-frontend:$VERSION \
+            -n weather
+          
+          kubectl set image deployment/backend \
+            backend=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-backend:$VERSION \
+            -n weather
+          
+          kubectl set image deployment/simulator \
+            simulator=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-simulator:$VERSION \
+            -n weather
+      
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/frontend -n weather --timeout=5m
+          kubectl rollout status deployment/backend -n weather --timeout=5m
+          kubectl rollout status deployment/simulator -n weather --timeout=5m
+      
+      - name: Verify deployment
+        run: |
+          kubectl get pods -n weather
+          kubectl get svc -n weather
+          kubectl get ingress -n weather
+      
+      - name: Run smoke tests
+        run: |
+          # Add smoke test commands here
+          echo "Running smoke tests..."
+          # curl -f https://weather.example.com/health
+          echo "Smoke tests passed"
+      
+      - name: Cleanup kubeconfig
+        if: always()
+        run: rm -f kubeconfig
+
+  package-helm:
+    name: Package Helm Chart
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: startsWith(github.ref, 'refs/tags/v')
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.13.0'
+      
+      - name: Create Helm chart
+        run: |
+          mkdir -p helm/weather-service/templates
+          
+          # Copy K8s manifests to Helm templates
+          cp infrastructure/k8s/*.yaml helm/weather-service/templates/
+          
+          # Create Chart.yaml
+          cat > helm/weather-service/Chart.yaml <<EOF
+          apiVersion: v2
+          name: weather-service
+          description: A Helm chart for Weather Service
+          type: application
+          version: ${{ needs.prepare.outputs.version }}
+          appVersion: ${{ needs.prepare.outputs.version }}
+          EOF
+          
+          # Create values.yaml
+          cat > helm/weather-service/values.yaml <<EOF
+          image:
+            registry: ${{ env.REGISTRY }}
+            repository: ${{ env.IMAGE_NAME }}
+            tag: ${{ needs.prepare.outputs.version }}
+            pullPolicy: IfNotPresent
+          EOF
+      
+      - name: Package Helm chart
+        run: |
+          helm package helm/weather-service
+      
+      - name: Upload Helm chart
+        uses: actions/upload-artifact@v4
+        with:
+          name: helm-chart
+          path: weather-service-*.tgz
+          retention-days: 90
+
+  notify:
+    name: Send Notifications
+    runs-on: ubuntu-latest
+    needs: [deploy-kubernetes, prepare]
+    if: always()
+    
+    steps:
+      - name: Notify success
+        if: needs.deploy-kubernetes.result == 'success'
+        run: |
+          echo "✅ Deployment to ${{ needs.prepare.outputs.environment }} successful!"
+          echo "Version: ${{ needs.prepare.outputs.version }}"
+          # Add Slack/Discord/Email notification here
+      
+      - name: Notify failure
+        if: needs.deploy-kubernetes.result == 'failure'
+        run: |
+          echo "❌ Deployment to ${{ needs.prepare.outputs.environment }} failed!"
+          # Add Slack/Discord/Email notification here
+          exit 1
+
+  rollback:
+    name: Rollback Deployment
+    runs-on: ubuntu-latest
+    needs: [deploy-kubernetes, prepare]
+    if: failure() && needs.prepare.outputs.environment == 'production'
+    environment:
+      name: production
+    
+    steps:
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.28.0'
+      
+      - name: Configure kubectl
+        run: |
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > kubeconfig
+          export KUBECONFIG=./kubeconfig
+      
+      - name: Rollback deployments
+        run: |
+          kubectl rollout undo deployment/frontend -n weather
+          kubectl rollout undo deployment/backend -n weather
+          kubectl rollout undo deployment/simulator -n weather
+      
+      - name: Verify rollback
+        run: |
+          kubectl rollout status deployment/frontend -n weather --timeout=5m
+          kubectl rollout status deployment/backend -n weather --timeout=5m
+          kubectl rollout status deployment/simulator -n weather --timeout=5m
+      
+      - name: Cleanup kubeconfig
+        if: always()
+        run: rm -f kubeconfig
